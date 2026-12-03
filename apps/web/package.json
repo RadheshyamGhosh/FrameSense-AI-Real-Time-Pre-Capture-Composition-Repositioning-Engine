@@ -1,1 +1,13 @@
-
+{
+  "name": "@framesense/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -b && vite build",
+    "dev": "vite --host 0.0.0.0",
+    "lint": "eslint .",
+    "preview": "vite preview --host 0.0.0.0",
+    "test": "tsc -b && node --test test/*.test.mjs",
+    "typecheck": "tsc -b"
+  
