@@ -1,26 +1,26 @@
 # Contributing
 
-FrameSense AI is in its repository foundation stage. Contributions should keep changes focused,
-small, and aligned with the project structure.
+Contributions to FrameSense AI should keep changes focused, well-typed, and aligned with the layered monorepo architecture documented in [AGENTS.md](./AGENTS.md) and [docs/architecture.md](./docs/architecture.md).
 
-## Local Setup
+## Local Setup & Verification
 
 ```sh
 npm install
-npm run build
+npm run typecheck
 npm run lint
 npm run test
+npm run build
+npm run benchmark
+npm run format:check
 ```
 
 ## Guidelines
 
-- Keep dependencies minimal and justified.
-- Preserve strict TypeScript settings.
-- Add tests when behavior is introduced.
-- Do not commit generated build output or local environment files.
-- Keep camera, AI, and composition logic out of foundation-only changes.
+- Preserve architectural boundaries: keep React UI (`apps/web`), vision adapters (`packages/perception`), composition scoring (`packages/composition`), guidance (`packages/guidance`), feedback (`packages/feedback`), and camera/worker ingestion (`packages/camera`) decoupled.
+- Keep expensive pixel inference off the main browser thread inside the Web Worker pipeline.
+- Preserve strict TypeScript types and add deterministic unit tests for non-trivial domain or adapter behavior.
+- Avoid unnecessary third-party runtime dependencies and do not commit generated `dist/` build artifacts or local `.env` files.
 
 ## Commit Hygiene
 
-Use clear commit messages that describe the user-facing or engineering outcome. Separate unrelated
-changes into separate commits.
+Use clear, imperative commit messages describing the engineering or user-facing outcome (`feat:`, `fix:`, `docs:`, `ci:`, `test:`), and keep unrelated changes in separate commits.
