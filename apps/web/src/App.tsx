@@ -64,6 +64,7 @@ export function App() {
     captureDecision,
     diagnostics,
     isAutoCapture,
+    autoCaptureCountdownSec,
     capturedPhoto,
     capturedHistory,
     bestShotId,
@@ -160,15 +161,26 @@ export function App() {
         return;
       }
 
-      if (cameraStatus !== "STREAMING" || showSettings || capturedPhoto) {
+      if (cameraStatus !== "STREAMING" || showSettings) {
+        return;
+      }
+
+      // Always allow disarming/toggling Auto-Shutter via 'A', even while Photo Review is open
+      if (e.key.toLowerCase() === "a") {
+        setIsAutoCapture((prev) => !prev);
+        return;
+      }
+
+      if (capturedPhoto) {
         return;
       }
 
       if (e.code === "Space") {
         e.preventDefault();
+        if (target && target.tagName === "BUTTON") {
+          target.blur();
+        }
         takePhoto();
-      } else if (e.key.toLowerCase() === "a") {
-        setIsAutoCapture((prev) => !prev);
       } else if (e.key.toLowerCase() === "g") {
         setShowGrid((prev) => !prev);
       } else if (e.key.toLowerCase() === "m") {
@@ -184,8 +196,18 @@ export function App() {
       }
     };
 
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space" && cameraStatus === "STREAMING" && !showSettings && !capturedPhoto) {
+        e.preventDefault();
+      }
+    };
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
   }, [
     cameraStatus,
     capturedPhoto,
@@ -267,7 +289,7 @@ export function App() {
                 </li>
                 <li>
                   <strong>02 Stabilize</strong>
-                  <span>Hold 750 ms with crisp lighting &amp; focus gate</span>
+                  <span>Brief hold + countdown with crisp light gate</span>
                 </li>
                 <li>
                   <strong>03 Capture</strong>
@@ -333,6 +355,8 @@ export function App() {
             aspectRatio={aspectRatio}
             template={template}
             useSynthetic={useSynthetic}
+            isAutoCapture={isAutoCapture}
+            autoCaptureCountdownSec={autoCaptureCountdownSec}
             onCycleSceneProfile={cycleSceneProfile}
             onCycleAspectRatio={cycleAspectRatio}
             onCycleTemplate={cycleTemplate}
@@ -375,6 +399,7 @@ export function App() {
           <ShutterControls
             captureDecision={captureDecision}
             isAutoCapture={isAutoCapture}
+            autoCaptureCountdownSec={autoCaptureCountdownSec}
             showGrid={showGrid}
             voiceEnabled={voiceEnabled}
             showScorecard={showScorecard}

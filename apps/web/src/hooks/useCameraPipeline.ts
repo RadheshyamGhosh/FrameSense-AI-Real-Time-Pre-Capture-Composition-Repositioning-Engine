@@ -66,7 +66,7 @@ function drawSyntheticSceneToCanvas(
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Simulated horizon line (composition.primarySubjectBounds already reflects active crop/zoom projection)
+  // Simulated horizon line (composition.primarySubjectBounds / subjectBoxes already reflect active crop/zoom projection)
   const angleRad = ((composition?.horizonAngleDegrees ?? 0) * Math.PI) / 180;
   ctx.save();
   ctx.translate(w / 2, h * 0.52);
@@ -75,13 +75,36 @@ function drawSyntheticSceneToCanvas(
   ctx.fillRect(-w, 0, w * 2, h);
   ctx.restore();
 
-  // Simulated subject silhouette matching current composition subject bounds
-  const box = composition?.primarySubjectBounds;
-  if (box) {
+  // Landscape scenic ridge visual when capturing LANDSCAPE preset without people
+  if (composition?.profile === "LANDSCAPE" && !composition.subjectBoxes) {
+    ctx.fillStyle = "rgba(46, 213, 115, 0.14)";
+    ctx.strokeStyle = "rgba(46, 213, 115, 0.4)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.68);
+    ctx.lineTo(w * 0.28, h * 0.36);
+    ctx.lineTo(w * 0.52, h * 0.56);
+    ctx.lineTo(w * 0.76, h * 0.42);
+    ctx.lineTo(w, h * 0.68);
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Simulated subject silhouettes (dual heads for GROUP, solo portrait otherwise)
+  const boxes =
+    composition?.subjectBoxes && composition.subjectBoxes.length > 0
+      ? composition.subjectBoxes
+      : composition?.primarySubjectBounds && composition.profile !== "LANDSCAPE"
+        ? [composition.primarySubjectBounds]
+        : [];
+  for (const box of boxes) {
     const cx = (box.x + box.width / 2) * w;
     const cy = (box.y + box.height / 2) * h;
-    const rx = Math.max(18, (box.width * w) / 2);
-    const ry = Math.max(24, (box.height * h) / 2);
+    const rx = Math.max(16, (box.width * w) / 2);
+    const ry = Math.max(22, (box.height * h) / 2);
 
     ctx.fillStyle = "rgba(148, 163, 184, 0.24)";
     ctx.strokeStyle = "rgba(148, 163, 184, 0.55)";
@@ -97,10 +120,11 @@ function drawSyntheticSceneToCanvas(
     ctx.fill();
   }
 
+  // Place watermark in top-right so it never collides with bottom-left score pill
   ctx.fillStyle = "rgba(46, 213, 115, 0.85)";
   ctx.font = `600 ${Math.max(12, Math.round(w / 48))}px sans-serif`;
-  ctx.textAlign = "left";
-  ctx.fillText(`SIMULATION: ${preset}`, 16, h - 16);
+  ctx.textAlign = "right";
+  ctx.fillText(`SIMULATION: ${preset}`, w - 16, 26);
   ctx.restore();
 }
 
@@ -190,7 +214,9 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
   const [guidance, setGuidance] = useState<GuidanceResult | null>(null);
   const [captureDecision, setCaptureDecision] = useState<CaptureDecision | null>(null);
   const [diagnostics, setDiagnostics] = useState<DiagnosticSample | null>(null);
-  const [isAutoCapture, setIsAutoCapture] = useState(false);
+  const [isAutoCapture, setIsAutoCaptureState] = useState(false);
+  const [autoCaptureCountdownSec, setAutoCaptureCountdownSec] = useState<number | null>(null);
+  const autoCaptureCooldownUntilRef = useRef(0);
   const [capturedPhoto, setCapturedPhoto] = useState<CapturedPhoto | null>(null);
   const [capturedHistory, setCapturedHistory] = useState<CapturedPhoto[]>([]);
   const [isShutterFlashing, setIsShutterFlashing] = useState(false);
@@ -321,6 +347,20 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
     setCaptureDecision(null);
   }, []);
 
+  const setIsAutoCapture = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      setIsAutoCaptureState((prev) => {
+        const resolved = typeof next === "function" ? next(prev) : next;
+        if (!resolved) {
+          setAutoCaptureCountdownSec(null);
+          autoCaptureCooldownUntilRef.current = 0;
+        }
+        return resolved;
+      });
+    },
+    [],
+  );
+
   // Capture frame action
   const takePhoto = useCallback(() => {
     const video = videoRef.current;
@@ -366,8 +406,11 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
       }
       const dataUrl = canvas.toDataURL("image/jpeg", 0.95);
 
-      // Reset stability state immediately so dismissing review requires a fresh dwell window
+      // Reset stability state and enforce post-capture cooldown before Auto-Shutter can re-arm
       resetPipelineStates();
+      setAutoCaptureCountdownSec(null);
+      autoCaptureCooldownUntilRef.current =
+        performance.now() + (DEFAULT_CONFIG.guidance.autoCaptureCooldownMs ?? 4000);
 
       const now = Date.now();
       const newPhoto: CapturedPhoto = {
@@ -385,12 +428,46 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
     }
   }, [aspectRatio, cameraCapabilities?.zoom, composition, isFrontCamera, mirrorSavedPhoto, resetPipelineStates, syntheticPreset, useSynthetic, videoRef, zoomLevel]);
 
-  // Auto-capture monitor: triggers takePhoto when ready
+  const takePhotoRef = useRef(takePhoto);
   useEffect(() => {
-    if (isAutoCapture && captureDecision?.ready && !capturedPhoto) {
-      takePhoto();
+    takePhotoRef.current = takePhoto;
+  }, [takePhoto]);
+
+  const isReviewOpen = Boolean(capturedPhoto);
+  const isCaptureReady = Boolean(captureDecision?.ready);
+
+  // Auto-capture countdown monitor: depend only on boolean flags so 15 FPS composition updates do not reset countdown
+  useEffect(() => {
+    if (!isAutoCapture || !isCaptureReady || isReviewOpen) {
+      setAutoCaptureCountdownSec(null);
+      return;
     }
-  }, [isAutoCapture, captureDecision?.ready, capturedPhoto, takePhoto]);
+
+    const delayMs = DEFAULT_CONFIG.guidance.autoCaptureDelayMs ?? 2500;
+    const nowStart = performance.now();
+    const waitStart = Math.max(nowStart, autoCaptureCooldownUntilRef.current);
+    const fireAt = waitStart + delayMs;
+
+    const updateTick = () => {
+      const now = performance.now();
+      if (now < waitStart) {
+        setAutoCaptureCountdownSec(null);
+        return;
+      }
+      const remainingMs = fireAt - now;
+      if (remainingMs <= 0) {
+        setAutoCaptureCountdownSec(null);
+        clearInterval(timer);
+        takePhotoRef.current();
+        return;
+      }
+      setAutoCaptureCountdownSec(Math.max(1, Math.ceil(remainingMs / 1000)));
+    };
+
+    const timer = setInterval(updateTick, 100);
+    updateTick();
+    return () => clearInterval(timer);
+  }, [isAutoCapture, isCaptureReady, isReviewOpen]);
 
   const attachStreamAndStartSampling = useCallback(
     async (stream: MediaStream) => {
@@ -668,6 +745,9 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
 
   const clearCapturedPhoto = useCallback(() => {
     resetPipelineStates();
+    setAutoCaptureCountdownSec(null);
+    autoCaptureCooldownUntilRef.current =
+      performance.now() + (DEFAULT_CONFIG.guidance.autoCaptureCooldownMs ?? 4000);
     setCapturedPhoto(null);
   }, [resetPipelineStates]);
 
@@ -698,12 +778,15 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
 
   const changeZoom = useCallback(async (nextZoom: number) => {
     const prevZoom = zoomLevelRef.current;
+    zoomLevelRef.current = nextZoom;
     setZoomLevel(nextZoom);
     if (hasHwZoomRef.current && cameraManagerRef.current) {
       const ok = await cameraManagerRef.current.applyZoom(nextZoom);
       if (!ok) {
         const caps = cameraManagerRef.current.getCapabilities();
-        setZoomLevel(caps.zoom?.current ?? prevZoom);
+        const syncedZoom = caps.zoom?.current ?? prevZoom;
+        zoomLevelRef.current = syncedZoom;
+        setZoomLevel(syncedZoom);
       }
     }
   }, []);
@@ -770,6 +853,7 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
     captureDecision,
     diagnostics,
     isAutoCapture,
+    autoCaptureCountdownSec,
     capturedPhoto,
     capturedHistory,
     bestShotId,

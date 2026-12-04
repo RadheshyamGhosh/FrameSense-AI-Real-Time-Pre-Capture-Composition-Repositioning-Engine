@@ -313,4 +313,22 @@ test("evaluates PASSPORT_ID biometric centering and CREATOR_TALKING_HEAD templat
   const posIssue = edgeRes.issues.find((i) => i.metricType === "SUBJECT_POSITION");
   assert.ok(posIssue, "Expected SUBJECT_POSITION issue for far-edge portrait");
   assert.equal(posIssue.code, "PAN_LEFT");
+
+  // Two symmetric faces should expose individual subjectBoxes and avoid spurious Rule-of-Thirds off-center defect
+  const groupRes = evaluateComposition(
+    createMockContext({
+      perception: {
+        faces: [
+          { boundingBox: { x: 0.2, y: 0.2, width: 0.2, height: 0.25 }, confidence: 0.9 },
+          { boundingBox: { x: 0.6, y: 0.2, width: 0.2, height: 0.25 }, confidence: 0.9 },
+        ],
+      },
+    }),
+  );
+  assert.equal(groupRes.subjectBoxes?.length, 2);
+  assert.ok(groupRes.overallScore >= 85, `Expected high GROUP score, got ${groupRes.overallScore}`);
+
+  // Completely empty UNKNOWN scene should emit NO_SUBJECT instead of silent Hold steady
+  const emptyRes = evaluateComposition(createMockContext({ scene: "UNKNOWN" }));
+  assert.ok(emptyRes.issues.some((i) => i.code === "NO_SUBJECT"));
 });

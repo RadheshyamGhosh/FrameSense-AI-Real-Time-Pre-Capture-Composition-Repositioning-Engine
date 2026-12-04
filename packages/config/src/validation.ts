@@ -169,6 +169,19 @@ function readGuidanceConfig(
       issues,
     ),
     stabilityDurationMs: readNonNegativeNumber(record, "stabilityDurationMs", path, issues),
+    ...(record.autoCaptureDelayMs !== undefined
+      ? { autoCaptureDelayMs: readNonNegativeNumber(record, "autoCaptureDelayMs", path, issues) }
+      : {}),
+    ...(record.autoCaptureCooldownMs !== undefined
+      ? {
+          autoCaptureCooldownMs: readNonNegativeNumber(
+            record,
+            "autoCaptureCooldownMs",
+            path,
+            issues,
+          ),
+        }
+      : {}),
     maximumRepeatedAnnouncements: readNonNegativeInteger(
       record,
       "maximumRepeatedAnnouncements",

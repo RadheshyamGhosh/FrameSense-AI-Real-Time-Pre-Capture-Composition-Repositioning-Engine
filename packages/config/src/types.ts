@@ -45,6 +45,8 @@ export interface GuidanceConfig {
   readonly guidanceCooldownMs: number;
   readonly recommendationPersistenceMs: number;
   readonly stabilityDurationMs: number;
+  readonly autoCaptureDelayMs?: number;
+  readonly autoCaptureCooldownMs?: number;
   readonly maximumRepeatedAnnouncements: number;
   readonly voiceMinIntervalMs?: number;
 }

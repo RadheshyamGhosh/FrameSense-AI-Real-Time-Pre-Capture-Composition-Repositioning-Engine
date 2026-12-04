@@ -165,11 +165,11 @@ export class MockPerceptionAdapter implements PerceptionAdapter {
         return {
           faces: [
             {
-              boundingBox: { x: 0.2, y: 0.2, width: 0.2, height: 0.25 },
+              boundingBox: { x: 0.24, y: 0.2, width: 0.18, height: 0.25 },
               confidence: 0.9,
             },
             {
-              boundingBox: { x: 0.6, y: 0.2, width: 0.2, height: 0.25 },
+              boundingBox: { x: 0.58, y: 0.2, width: 0.18, height: 0.25 },
               confidence: 0.9,
             },
           ] as FaceResult[],
@@ -186,7 +186,13 @@ export class MockPerceptionAdapter implements PerceptionAdapter {
             angleDegrees: 0.2,
             confidence: 0.95,
           } as HorizonResult,
-          detections: [],
+          detections: [
+            {
+              category: "scenic horizon",
+              boundingBox: { x: 0.2, y: 0.46, width: 0.26, height: 0.3 },
+              confidence: 0.9,
+            },
+          ],
           poses: [],
         };
 

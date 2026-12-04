@@ -90,40 +90,61 @@ export function evaluateComposition(
   const metrics: CompositionMetric[] = [];
   const issues: CompositionIssue[] = [];
 
-  // 1. Rule of Thirds
-  const rotResult = evaluateRuleOfThirds(subject, profile, config);
-  metrics.push(rotResult.metric);
-  if (rotResult.issue) issues.push(rotResult.issue);
+  const weights = PROFILE_WEIGHTS[profile] ?? PROFILE_WEIGHTS.UNKNOWN;
 
-  // 2. Headroom
+  // 1. Headroom (highest priority portrait/food defect when active for this profile or template)
   const headroomResult = evaluateHeadroom(subject, config);
   metrics.push(headroomResult.metric);
-  if (headroomResult.issue) issues.push(headroomResult.issue);
+  if (headroomResult.issue && ((weights.HEADROOM ?? 0) > 0 || activeTemplate !== "NONE")) {
+    issues.push(headroomResult.issue);
+  }
 
-  // 3. Subject Size
+  // 2. Subject Size
   const sizeResult = evaluateSubjectSize(subject, config);
   metrics.push(sizeResult.metric);
-  if (sizeResult.issue) issues.push(sizeResult.issue);
+  if (sizeResult.issue && ((weights.SUBJECT_SIZE ?? 0) > 0 || activeTemplate !== "NONE")) {
+    issues.push(sizeResult.issue);
+  }
 
-  // 4. Horizon Alignment
+  // 3. Horizon Alignment
   const horizonResult = evaluateHorizon(context.perception.horizon, profile, config);
   metrics.push(horizonResult.metric);
-  if (horizonResult.issue) issues.push(horizonResult.issue);
+  if (horizonResult.issue && ((weights.HORIZON_ALIGNMENT ?? 0) > 0 || activeTemplate !== "NONE")) {
+    issues.push(horizonResult.issue);
+  }
+
+  // 4. Rule of Thirds
+  const rotResult = evaluateRuleOfThirds(subject, profile, config);
+  metrics.push(rotResult.metric);
+  if (rotResult.issue && ((weights.RULE_OF_THIRDS ?? 0) > 0 || activeTemplate !== "NONE")) {
+    issues.push(rotResult.issue);
+  }
 
   // 5. Position & Symmetry
   const { position, symmetry } = evaluateSymmetryAndPosition(subject, profile, config);
   metrics.push(position.metric);
-  if (position.issue) issues.push(position.issue);
+  if (position.issue && ((weights.SUBJECT_POSITION ?? 0) > 0 || activeTemplate !== "NONE")) {
+    issues.push(position.issue);
+  }
   metrics.push(symmetry.metric);
-  if (symmetry.issue) issues.push(symmetry.issue);
+  if (symmetry.issue && ((weights.SYMMETRY ?? 0) > 0 || activeTemplate !== "NONE")) {
+    issues.push(symmetry.issue);
+  }
 
-  // If no salient subject detected for portrait/group framing
-  if (subject.confidence === 0 && (profile === "PORTRAIT" || profile === "GROUP" || activeTemplate !== "NONE")) {
+  // If no salient subject detected for portrait/group/template or completely empty scene without horizon
+  const isEmptyUnknown = profile === "UNKNOWN" && !context.perception.horizon?.detected;
+  if (
+    subject.confidence === 0 &&
+    (profile === "PORTRAIT" || profile === "GROUP" || activeTemplate !== "NONE" || isEmptyUnknown)
+  ) {
     issues.push({
       code: "NO_SUBJECT",
       metricType: "SUBJECT_POSITION",
       severity: "HIGH",
-      message: "No person detected. Step into camera view.",
+      message:
+        isEmptyUnknown
+          ? "No person or subject detected. Step into view or point camera at a subject."
+          : "No person detected. Step into camera view.",
     });
   }
 
@@ -138,7 +159,6 @@ export function evaluateComposition(
   }
 
   // Calculate weighted overall score
-  const weights = PROFILE_WEIGHTS[profile] ?? PROFILE_WEIGHTS.UNKNOWN;
   let totalScoreWeight = 0;
   let totalWeight = 0;
 
@@ -151,16 +171,26 @@ export function evaluateComposition(
   }
 
   const baseScore =
-    subject.confidence === 0 && (profile === "PORTRAIT" || profile === "GROUP" || activeTemplate !== "NONE")
+    subject.confidence === 0 &&
+    (profile === "PORTRAIT" || profile === "GROUP" || activeTemplate !== "NONE" || isEmptyUnknown)
       ? 20
       : totalWeight > 0
         ? Math.round(totalScoreWeight / totalWeight)
         : 50;
 
-  const overallScore = Math.min(100, Math.max(0, baseScore - templateEval.penaltyPoints));
+  const hasSevereIssue = issues.some((i) => i.severity === "HIGH");
+  const cappedScore = hasSevereIssue
+    ? Math.min(baseScore, Math.max(0, config.minimumAcceptableScore - 2))
+    : baseScore;
+  const overallScore = Math.min(100, Math.max(0, cappedScore - templateEval.penaltyPoints));
 
   // Sort issues by priority (HIGH -> MEDIUM -> LOW)
   issues.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
+
+  const subjectBoxes =
+    (context.perception.faces?.length ?? 0) > 1
+      ? context.perception.faces.map((f) => f.boundingBox)
+      : undefined;
 
   return {
     frameId: context.frameId,
@@ -171,6 +201,7 @@ export function evaluateComposition(
     profile,
     template: activeTemplate !== "NONE" ? activeTemplate : undefined,
     primarySubjectBounds: subject.confidence > 0 ? subject.boundingBox : undefined,
+    subjectBoxes,
     primaryFocalPoint: subject.confidence > 0 ? subject.focalPoint : undefined,
     horizonAngleDegrees:
       context.perception.horizon?.detected ? context.perception.horizon.angleDegrees : undefined,

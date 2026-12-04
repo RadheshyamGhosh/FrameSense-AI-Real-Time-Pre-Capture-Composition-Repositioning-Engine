@@ -112,6 +112,14 @@ test("optional quality and headroom thresholds are validated when present", () =
     withValue("inference", "lowLightThreshold", -0.1),
     "inference.lowLightThreshold",
   );
+  assertValidationIssue(
+    withValue("guidance", "autoCaptureDelayMs", -5),
+    "guidance.autoCaptureDelayMs",
+  );
+  assertValidationIssue(
+    withValue("guidance", "autoCaptureCooldownMs", -5),
+    "guidance.autoCaptureCooldownMs",
+  );
 });
 
 function withValue(category, key, value) {

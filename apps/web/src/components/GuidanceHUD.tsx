@@ -10,6 +10,8 @@ export interface GuidanceHUDProps {
   readonly aspectRatio: AspectRatioPreset;
   readonly template: FramingTemplate;
   readonly useSynthetic: boolean;
+  readonly isAutoCapture?: boolean;
+  readonly autoCaptureCountdownSec?: number | null;
   readonly onCycleSceneProfile: () => void;
   readonly onCycleAspectRatio: () => void;
   readonly onCycleTemplate: () => void;
@@ -40,6 +42,8 @@ export function GuidanceHUD({
   aspectRatio,
   template,
   useSynthetic,
+  isAutoCapture = false,
+  autoCaptureCountdownSec = null,
   onCycleSceneProfile,
   onCycleAspectRatio,
   onCycleTemplate,
@@ -57,7 +61,16 @@ export function GuidanceHUD({
     gradeLabel = "Good";
   }
 
-  const message = guidance?.message || "Aligning camera feed...";
+  let message = guidance?.message || "Aligning camera feed...";
+  if (guidance?.action === "CAPTURE_READY") {
+    if (!isAutoCapture) {
+      message = "Optimal! Press Shutter to Capture";
+    } else if (autoCaptureCountdownSec !== null) {
+      message = `Perfect! Capturing in ${autoCaptureCountdownSec}s`;
+    } else {
+      message = "Ready — hold steady...";
+    }
+  }
   const qualityWarning = composition?.frameQuality?.warning;
   const activeProfileLabel =
     sceneProfile === "AUTO"

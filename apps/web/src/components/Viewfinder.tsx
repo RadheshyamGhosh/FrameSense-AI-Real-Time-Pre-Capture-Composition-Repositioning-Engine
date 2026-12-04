@@ -73,8 +73,30 @@ export function Viewfinder({
         ctx.fillRect(-W, 0, W * 2, H);
         ctx.restore();
 
-        if (composition?.primarySubjectBounds) {
-          const box = composition.primarySubjectBounds;
+        if (composition?.profile === "LANDSCAPE" && !composition.subjectBoxes) {
+          ctx.fillStyle = "rgba(46, 213, 115, 0.14)";
+          ctx.strokeStyle = "rgba(46, 213, 115, 0.35)";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(guideRect.sx, guideRect.sy + guideRect.sh * 0.68);
+          ctx.lineTo(guideRect.sx + guideRect.sw * 0.28, guideRect.sy + guideRect.sh * 0.36);
+          ctx.lineTo(guideRect.sx + guideRect.sw * 0.52, guideRect.sy + guideRect.sh * 0.56);
+          ctx.lineTo(guideRect.sx + guideRect.sw * 0.76, guideRect.sy + guideRect.sh * 0.42);
+          ctx.lineTo(guideRect.sx + guideRect.sw, guideRect.sy + guideRect.sh * 0.68);
+          ctx.lineTo(guideRect.sx + guideRect.sw, guideRect.sy + guideRect.sh);
+          ctx.lineTo(guideRect.sx, guideRect.sy + guideRect.sh);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        const simBoxes =
+          composition?.subjectBoxes && composition.subjectBoxes.length > 0
+            ? composition.subjectBoxes
+            : composition?.primarySubjectBounds && composition.profile !== "LANDSCAPE"
+              ? [composition.primarySubjectBounds]
+              : [];
+        for (const box of simBoxes) {
           const scx = guideRect.sx + (box.x + box.width / 2) * guideRect.sw;
           const scy = guideRect.sy + (box.y + box.height / 2) * guideRect.sh;
           const rx = Math.max(16, (box.width * guideRect.sw) / 2);
@@ -88,9 +110,14 @@ export function Viewfinder({
           ctx.stroke();
         }
         if (syntheticPreset) {
-          ctx.fillStyle = "rgba(148, 163, 184, 0.55)";
+          ctx.fillStyle = "rgba(148, 163, 184, 0.6)";
           ctx.font = "600 11px sans-serif";
-          ctx.fillText(`SIM SCENE: ${syntheticPreset}`, guideRect.sx + 14, guideRect.sy + guideRect.sh - 14);
+          ctx.textAlign = "right";
+          ctx.fillText(
+            `SIM SCENE: ${syntheticPreset}`,
+            guideRect.sx + guideRect.sw - 14,
+            Math.max(82, guideRect.sy + 22),
+          );
         }
         ctx.restore();
       }
@@ -195,7 +222,7 @@ export function Viewfinder({
         ctx.font = "700 11px sans-serif";
         ctx.fillStyle = templateStroke;
         ctx.textAlign = "center";
-        ctx.fillText("BIOMETRIC ID OVAL", cx, gy + gh * 0.88);
+        ctx.fillText("BIOMETRIC ID OVAL", cx, Math.max(78, cy - ry - 10));
         ctx.restore();
       } else if (template === "HEADSHOT_PRO") {
         const cx = gx + gw * 0.5;
@@ -220,7 +247,7 @@ export function Viewfinder({
         ctx.font = "700 11px sans-serif";
         ctx.fillStyle = templateStroke;
         ctx.textAlign = "center";
-        ctx.fillText("STUDIO HEADSHOT GUIDE", cx, gy + gh * 0.88);
+        ctx.fillText("STUDIO HEADSHOT GUIDE", cx, Math.max(78, cy - ry - 10));
         ctx.restore();
       } else if (template === "CREATOR_TALKING_HEAD") {
         ctx.save();
@@ -233,13 +260,15 @@ export function Viewfinder({
         ctx.lineTo(gx + gw * 0.78, gy + gh * 0.33);
         ctx.stroke();
 
+        const safeZoneTop = Math.min(gy + gh * 0.64, H - (useSynthetic ? 210 : 165));
+        const safeZoneH = Math.min(gh * 0.14, 72);
         ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(gx + gw * 0.08, gy + gh * 0.76, gw * 0.84, gh * 0.16);
+        ctx.strokeRect(gx + gw * 0.08, safeZoneTop, gw * 0.84, safeZoneH);
         ctx.font = "700 10px sans-serif";
-        ctx.fillStyle = "rgba(56, 189, 248, 0.8)";
+        ctx.fillStyle = "rgba(56, 189, 248, 0.85)";
         ctx.textAlign = "center";
-        ctx.fillText("LOWER-THIRD GRAPHICS SAFE ZONE", gx + gw * 0.5, gy + gh * 0.855);
+        ctx.fillText("LOWER-THIRD GRAPHICS SAFE ZONE", gx + gw * 0.5, safeZoneTop + safeZoneH * 0.56);
         ctx.restore();
       }
 

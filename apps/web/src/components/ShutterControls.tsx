@@ -15,6 +15,7 @@ import {
 export interface ShutterControlsProps {
   readonly captureDecision: CaptureDecision | null;
   readonly isAutoCapture: boolean;
+  readonly autoCaptureCountdownSec?: number | null;
   readonly showGrid: boolean;
   readonly voiceEnabled: boolean;
   readonly showScorecard: boolean;
@@ -52,6 +53,7 @@ const SIM_QUICK_PRESETS: { value: MockPerceptionPreset; short: string }[] = [
 export function ShutterControls({
   captureDecision,
   isAutoCapture,
+  autoCaptureCountdownSec = null,
   showGrid,
   voiceEnabled,
   showScorecard,
@@ -80,8 +82,10 @@ export function ShutterControls({
   const clampedProgress = Math.min(1, Math.max(0, progress));
 
   let ringClass = "stability-unstable";
-  if (isReady) {
+  if (isReady && isAutoCapture) {
     ringClass = "stability-ready";
+  } else if (isReady) {
+    ringClass = "stability-manual-ready";
   } else if (isStabilizing) {
     ringClass = "stability-stabilizing";
   }
@@ -128,6 +132,7 @@ export function ShutterControls({
             onClick={onToggleGrid}
             title="Toggle Grid (G)"
             aria-label="Toggle Rule of Thirds grid"
+            aria-pressed={showGrid}
           >
             <GridIcon size={17} />
           </button>
@@ -138,6 +143,7 @@ export function ShutterControls({
             onClick={onToggleVoice}
             title="Toggle Voice Guidance (M)"
             aria-label="Toggle voice guidance"
+            aria-pressed={voiceEnabled}
           >
             {voiceEnabled ? <VoiceOnIcon size={17} /> : <VoiceOffIcon size={17} />}
           </button>
@@ -147,7 +153,11 @@ export function ShutterControls({
         <div className="shutter-wrapper">
           {isAutoCapture && (isStabilizing || isReady) && (
             <span className="stability-countdown-pill" aria-live="polite">
-              {isReady ? "Capturing" : `${Math.round(clampedProgress * 100)}%`}
+              {autoCaptureCountdownSec !== null
+                ? `${autoCaptureCountdownSec}s`
+                : isReady
+                  ? "Cooldown"
+                  : `${Math.round(clampedProgress * 100)}%`}
             </span>
           )}
           <svg className={`stability-ring ${ringClass}`} viewBox="0 0 84 84">
@@ -167,7 +177,7 @@ export function ShutterControls({
             className="shutter-button"
             onClick={onTakePhoto}
             disabled={disabled}
-            title={isReady ? "Capture photo (Space)" : "Capture photo (Space)"}
+            title="Capture photo (Space)"
             aria-label="Capture photo"
           >
             <span className="shutter-inner" />
@@ -182,6 +192,7 @@ export function ShutterControls({
             onClick={onToggleAutoCapture}
             title="Toggle Auto-Shutter (A)"
             aria-label="Toggle Auto Shutter"
+            aria-pressed={isAutoCapture}
           >
             <ZapIcon size={14} />
             <span>{isAutoCapture ? "Auto" : "Manual"}</span>
@@ -193,6 +204,7 @@ export function ShutterControls({
             onClick={onToggleCameraControls}
             title="Camera & Lens Controls (Zoom / EV / 4K)"
             aria-label="Toggle hardware camera controls"
+            aria-pressed={showCameraControls}
           >
             <ApertureIcon size={17} />
           </button>
@@ -203,6 +215,7 @@ export function ShutterControls({
             onClick={onToggleScorecard}
             title="Live Scorecard (I)"
             aria-label="Toggle live scorecard"
+            aria-pressed={showScorecard}
           >
             <ScorecardIcon size={17} />
           </button>
@@ -213,6 +226,7 @@ export function ShutterControls({
             onClick={onToggleDiagnostics}
             title="Performance Telemetry"
             aria-label="Open telemetry diagnostics"
+            aria-pressed={showDiagnostics}
           >
             <ActivityIcon size={17} />
           </button>

@@ -56,7 +56,7 @@ export function processGuidanceFrame(
     finalAction = "CAPTURE_READY";
     finalDirection = "NONE";
     finalPriority = "URGENT";
-    finalMessage = "Perfect! Capturing...";
+    finalMessage = "Perfect! Ready to capture";
     finalReason = "Frame composition is optimal and stable.";
   } else if (stabilityResult.stabilityState === "STABILIZING") {
     finalAction = "HOLD";

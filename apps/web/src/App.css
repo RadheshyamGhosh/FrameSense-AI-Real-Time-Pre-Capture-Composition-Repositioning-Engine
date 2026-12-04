@@ -20,6 +20,22 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+  scrollbar-width: thin;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
 }
 
 body,
@@ -64,6 +80,7 @@ html,
 .landing-grid {
   max-width: 1040px;
   width: 100%;
+  margin: auto 0;
   display: grid;
   grid-template-columns: 1.15fr 0.85fr;
   gap: 2.5rem;
@@ -680,6 +697,7 @@ h1 {
 
 .stability-unstable .ring-progress { stroke: rgba(255, 255, 255, 0.22); }
 .stability-stabilizing .ring-progress { stroke: var(--accent-gold); }
+.stability-manual-ready .ring-progress { stroke: rgba(46, 213, 115, 0.55); }
 .stability-ready .ring-progress {
   stroke: var(--accent-emerald);
   filter: drop-shadow(0 0 6px var(--accent-emerald));
@@ -1085,9 +1103,91 @@ h1 {
 }
 
 @media (max-width: 680px) {
+  .landing-screen {
+    align-items: flex-start;
+    padding: 1.1rem 1rem 2rem;
+  }
+  .landing-grid {
+    gap: 1.25rem;
+  }
   .review-body { grid-template-columns: 1fr; }
-  .guidance-text { font-size: 0.8rem; }
-  .studio-dock { gap: 0.6rem; padding: 0.4rem 0.75rem; }
+  .captured-image {
+    max-height: 36vh;
+    object-fit: contain;
+  }
+  .guidance-hud {
+    top: 0.65rem;
+    left: 0.65rem;
+    right: 0.65rem;
+    gap: 0.35rem;
+  }
+  .hud-pill-btn,
+  .exit-camera-btn {
+    padding: 0.3rem 0.55rem;
+    font-size: 0.68rem;
+  }
+  .guidance-text { font-size: 0.78rem; }
+  .shutter-controls-wrap {
+    bottom: 0.65rem;
+    padding: 0 0.35rem;
+    gap: 0.4rem;
+  }
+  .sim-preset-bar {
+    border-radius: 14px;
+    padding: 0.28rem 0.35rem;
+    gap: 0.22rem;
+  }
+  .studio-dock {
+    max-width: calc(100vw - 0.7rem);
+    gap: 0.3rem;
+    padding: 0.3rem 0.42rem;
+  }
+  .dock-group {
+    gap: 0.22rem;
+  }
+  .dock-icon-btn,
+  .dock-thumb-btn {
+    width: 30px;
+    height: 30px;
+  }
+  .dock-pill-btn {
+    height: 30px;
+    padding: 0 0.42rem;
+    font-size: 0.66rem;
+    gap: 0.18rem;
+  }
+  .shutter-wrapper {
+    width: 50px;
+    height: 50px;
+    flex-shrink: 0;
+  }
+  .shutter-button {
+    width: 42px;
+    height: 42px;
+  }
+  .shutter-inner {
+    width: 32px;
+    height: 32px;
+  }
+  .studio-scorecard {
+    top: 9.2rem;
+    left: 0.65rem;
+    right: 0.65rem;
+    width: auto;
+    max-height: 36vh;
+  }
+  .camera-controls-popover,
+  .diagnostics-panel {
+    left: 0.65rem;
+    right: 0.65rem;
+    width: auto;
+    max-height: 36vh;
+    bottom: 5.8rem;
+  }
+  .has-sim-bar .camera-controls-popover,
+  .has-sim-bar .diagnostics-panel {
+    bottom: 9.8rem;
+  }
 }
 
 .photo-preview-wrapper {

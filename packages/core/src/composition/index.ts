@@ -70,6 +70,8 @@ export interface CompositionResult {
   readonly template?: FramingTemplate;
   /** Primary tracked subject box in normalized 0..1 coordinates (when detected). */
   readonly primarySubjectBounds?: BoundingBox;
+  /** Individual subject bounds when multiple subjects (e.g. GROUP) are detected. */
+  readonly subjectBoxes?: readonly BoundingBox[];
   /** Visual focal point (e.g. eye-line) in normalized 0..1 coordinates (when detected). */
   readonly primaryFocalPoint?: Point2D;
   /** Signed horizon tilt angle in degrees (when detected). */

@@ -46,7 +46,10 @@ export function evaluateSymmetryAndPosition(
   let positionScore: number;
   let positionIssue;
 
-  if (scene === "ARCHITECTURE" || (scene === "PORTRAIT" && centerOffset <= 0.12)) {
+  if (
+    scene === "ARCHITECTURE" ||
+    ((scene === "PORTRAIT" || scene === "GROUP") && centerOffset <= 0.12)
+  ) {
     // Prefer central symmetry
     positionScore = symmetryScore;
     if (positionScore < config.minimumAcceptableScore) {

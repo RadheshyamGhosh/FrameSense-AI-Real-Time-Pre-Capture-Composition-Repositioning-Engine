@@ -16,10 +16,12 @@ export function evaluateCaptureStability(
   stabilityDurationMs: number,
   timestamp: number,
 ): StabilityEvaluationResult {
-  const hasSevereIssue = composition.issues.some((i) => i.severity === "HIGH");
+  const hasCriticalIssue = composition.issues.some(
+    (i) => i.severity === "HIGH" || i.severity === "MEDIUM",
+  );
   const isBlurry = composition.frameQuality?.status === "BLURRY";
   const isSatisfactory =
-    composition.overallScore >= acceptableScore && !hasSevereIssue && !isBlurry;
+    composition.overallScore >= acceptableScore && !hasCriticalIssue && !isBlurry;
 
   if (!isSatisfactory) {
     const reason = isBlurry

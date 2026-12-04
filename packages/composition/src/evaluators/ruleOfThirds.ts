@@ -25,8 +25,9 @@ export function evaluateRuleOfThirds(
 
   const { x, y } = subject.focalPoint;
 
-  // In centered portraits or architecture, centering (x = 0.5) is also a valid compositional aesthetic
-  const isCenteredAllowed = scene === "PORTRAIT" || scene === "ARCHITECTURE";
+  // In centered portraits, groups, or architecture, centering (x = 0.5) is also a valid compositional aesthetic
+  const isCenteredAllowed =
+    scene === "PORTRAIT" || scene === "GROUP" || scene === "ARCHITECTURE";
 
   // Calculate distance to closest vertical line (x = 1/3, 2/3, or optionally 0.5)
   const candidateX = isCenteredAllowed ? [...THIRDS, 0.5] : [...THIRDS];
