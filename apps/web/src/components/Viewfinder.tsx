@@ -11,7 +11,7 @@ export interface ViewfinderProps {
   readonly digitalZoom?: number;
   readonly mirrorPreview?: boolean;
   readonly useSynthetic?: boolean;
-  readonly syntheticPreset?: string;
+  readonly onRenderFrame?: () => void;
 }
 
 export function Viewfinder({
@@ -23,7 +23,7 @@ export function Viewfinder({
   digitalZoom = 1,
   mirrorPreview = true,
   useSynthetic = false,
-  syntheticPreset,
+  onRenderFrame,
 }: ViewfinderProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -31,6 +31,7 @@ export function Viewfinder({
     let animId: number;
 
     const renderOverlay = () => {
+      onRenderFrame?.();
       const canvas = canvasRef.current;
       const video = videoRef.current;
       if (!canvas || !video) {
@@ -108,16 +109,6 @@ export function Viewfinder({
           ctx.ellipse(scx, scy, rx * 0.78, ry * 0.9, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-        }
-        if (syntheticPreset) {
-          ctx.fillStyle = "rgba(148, 163, 184, 0.6)";
-          ctx.font = "600 11px sans-serif";
-          ctx.textAlign = "right";
-          ctx.fillText(
-            `SIM SCENE: ${syntheticPreset}`,
-            guideRect.sx + guideRect.sw - 14,
-            Math.max(82, guideRect.sy + 22),
-          );
         }
         ctx.restore();
       }
@@ -272,38 +263,47 @@ export function Viewfinder({
         ctx.restore();
       }
 
-      // 3. Draw Signed Real-Time Horizon Level Bar
+      // 3. Draw Signed Real-Time Horizon Level Bar across crop width
       const horizonMetric = composition?.metrics.find((m) => m.type === "HORIZON_ALIGNMENT");
       const isHorizonLevel = horizonMetric ? horizonMetric.score >= 90 : true;
       const angleDeg = composition?.horizonAngleDegrees ?? 0;
       const angleRad = (angleDeg * Math.PI) / 180;
 
-      ctx.save();
-      ctx.translate(W / 2, H / 2);
-      ctx.rotate(angleRad);
-
-      ctx.strokeStyle = isHorizonLevel ? "rgba(46, 213, 115, 0.75)" : "rgba(255, 171, 0, 0.9)";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(-W * 0.18, 0);
-      ctx.lineTo(-W * 0.06, 0);
-      ctx.moveTo(W * 0.06, 0);
-      ctx.lineTo(W * 0.18, 0);
-      ctx.stroke();
-
-      // Horizon level center notch
-      ctx.beginPath();
-      ctx.arc(0, 0, 3, 0, Math.PI * 2);
-      ctx.fillStyle = isHorizonLevel ? "#2ed573" : "#ffab00";
-      ctx.fill();
-      ctx.restore();
-
-      if (composition?.horizonAngleDegrees !== undefined) {
+      if (composition?.horizonAngleDegrees !== undefined || template === "NONE") {
+        const lineSpan = composition?.horizonAngleDegrees !== undefined ? gw * 0.42 : W * 0.16;
         ctx.save();
-        ctx.font = "600 11px sans-serif";
-        ctx.fillStyle = isHorizonLevel ? "rgba(46, 213, 115, 0.85)" : "rgba(255, 171, 0, 0.95)";
-        ctx.textAlign = "center";
-        ctx.fillText(`${angleDeg.toFixed(1)}°`, W / 2, H / 2 + 22);
+        ctx.translate(gx + gw / 2, gy + gh / 2);
+        ctx.rotate(angleRad);
+
+        ctx.strokeStyle = isHorizonLevel ? "rgba(200, 241, 105, 0.85)" : "rgba(255, 171, 0, 0.92)";
+        ctx.lineWidth = composition?.horizonAngleDegrees !== undefined ? 1.8 : 2;
+        ctx.beginPath();
+        ctx.moveTo(-lineSpan, 0);
+        ctx.lineTo(lineSpan, 0);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = isHorizonLevel ? "#c8f169" : "#ffab00";
+        ctx.fill();
+
+        if (composition?.horizonAngleDegrees !== undefined) {
+          const sign = angleDeg > 0 ? "+" : "";
+          const badgeText = `${sign}${angleDeg.toFixed(1)}° TILT`;
+          ctx.font = "700 10px sans-serif";
+          const textW = ctx.measureText(badgeText).width + 12;
+          const bx = Math.min(lineSpan - textW, lineSpan * 0.65);
+          ctx.fillStyle = "rgba(13, 18, 25, 0.86)";
+          ctx.strokeStyle = isHorizonLevel ? "rgba(200, 241, 105, 0.45)" : "rgba(255, 171, 0, 0.55)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(bx, 8, textW, 18, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = isHorizonLevel ? "#c8f169" : "#ffd166";
+          ctx.textAlign = "center";
+          ctx.fillText(badgeText, bx + textW / 2, 20);
+        }
         ctx.restore();
       }
 
@@ -405,7 +405,7 @@ export function Viewfinder({
 
     animId = requestAnimationFrame(renderOverlay);
     return () => cancelAnimationFrame(animId);
-  }, [aspectRatio, composition, showGrid, syntheticPreset, template, useSynthetic, videoRef]);
+  }, [aspectRatio, composition, onRenderFrame, showGrid, template, useSynthetic, videoRef]);
 
   const videoTransforms: string[] = [];
   if (mirrorPreview) videoTransforms.push("scaleX(-1)");

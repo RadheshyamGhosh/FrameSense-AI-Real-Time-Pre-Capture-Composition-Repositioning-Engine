@@ -49,10 +49,10 @@ export class FrameSampler {
     videoElement: HTMLVideoElement,
     timestamp: number = performance.now(),
   ): Promise<ExtractedFrame | null> {
-    const videoWidth = videoElement.videoWidth || 1920;
-    const videoHeight = videoElement.videoHeight || 1080;
+    const videoWidth = videoElement.videoWidth;
+    const videoHeight = videoElement.videoHeight;
 
-    if (videoWidth === 0 || videoHeight === 0) {
+    if (!videoWidth || !videoHeight) {
       return null;
     }
 
@@ -127,6 +127,12 @@ export class FrameSampler {
       if (elapsed >= this.minIntervalMs) {
         this.lastSampleTime = now;
         const extracted = await this.captureFrameFromVideo(videoElement, performance.now());
+        if (!this.isSampling) {
+          if (extracted?.bitmap && typeof extracted.bitmap.close === "function") {
+            extracted.bitmap.close();
+          }
+          return;
+        }
         if (extracted) {
           onFrame(extracted);
         }

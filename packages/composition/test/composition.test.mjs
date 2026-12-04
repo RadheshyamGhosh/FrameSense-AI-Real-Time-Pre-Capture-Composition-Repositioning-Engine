@@ -331,4 +331,20 @@ test("evaluates PASSPORT_ID biometric centering and CREATOR_TALKING_HEAD templat
   // Completely empty UNKNOWN scene should emit NO_SUBJECT instead of silent Hold steady
   const emptyRes = evaluateComposition(createMockContext({ scene: "UNKNOWN" }));
   assert.ok(emptyRes.issues.some((i) => i.code === "NO_SUBJECT"));
+
+  // PORTRAIT SUBJECT_POSITION must transition smoothly across centerOffset=0.12 without cliff drops
+  const pos11 = evaluateComposition(
+    createMockContext({
+      scene: "PORTRAIT",
+      perception: { faces: [{ boundingBox: { x: 0.24, y: 0.14, width: 0.3, height: 0.38 }, confidence: 0.9 }] },
+    }),
+  ).metrics.find((m) => m.type === "SUBJECT_POSITION");
+  const pos13 = evaluateComposition(
+    createMockContext({
+      scene: "PORTRAIT",
+      perception: { faces: [{ boundingBox: { x: 0.22, y: 0.14, width: 0.3, height: 0.38 }, confidence: 0.9 }] },
+    }),
+  ).metrics.find((m) => m.type === "SUBJECT_POSITION");
+  assert.ok(pos11 && pos13);
+  assert.ok(pos11.score >= 70 && pos13.score >= 70, `Expected smooth scores >= 70, got ${pos11.score} and ${pos13.score}`);
 });

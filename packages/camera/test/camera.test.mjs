@@ -334,4 +334,51 @@ test("CameraManager.setResolution preserves deviceId on failure for recovery and
   const frame = await sampler.captureFrameFromVideo({ videoWidth: 1280, videoHeight: 720 });
   assert.ok(frame);
   assert.equal(frame.cameraFrame.payload.metadata.mirrored, false);
+
+  // Unready 0x0 video must return null rather than dispatching synthetic black frames
+  const unready = await sampler.captureFrameFromVideo({ videoWidth: 0, videoHeight: 0 });
+  assert.equal(unready, null);
+});
+
+test("PipelineWorkerBridge ignores stale FRAME_PROCESSED messages completed after reset", () => {
+  const listeners = new Map();
+  const mockWorker = {
+    postMessage: () => {},
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    removeEventListener: (type) => listeners.delete(type),
+    terminate: () => {},
+  };
+
+  const bridge = new PipelineWorkerBridge(mockWorker);
+  const received = [];
+  bridge.onResult((res) => received.push(res));
+
+  bridge.dispatchFrame({
+    cameraFrame: {
+      frameId: "stale_1",
+      timestamp: 1000,
+      width: 640,
+      height: 360,
+      orientation: "LANDSCAPE",
+      source: { type: "WEBCAM" },
+      payload: { kind: "OPAQUE_REF", refId: "stale_1" },
+    },
+  });
+
+  bridge.reset();
+
+  const onMessage = listeners.get("message");
+  onMessage({
+    data: {
+      type: "FRAME_PROCESSED",
+      frameId: "stale_1",
+      timestamp: 1000,
+      processingTimeMs: 10,
+      composition: { overallScore: 50, issues: [], metrics: [] },
+      guidance: { action: "HOLD" },
+      capture: { ready: false },
+    },
+  });
+
+  assert.equal(received.length, 0);
 });

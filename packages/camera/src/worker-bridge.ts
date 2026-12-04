@@ -22,6 +22,8 @@ export class PipelineWorkerBridge {
   private readonly worker: PipelineWorkerLike;
   private isBusy = false;
   private isReady = false;
+  private resetGeneration = 0;
+  private dispatchedGeneration = 0;
   private busyTimeout: ReturnType<typeof setTimeout> | null = null;
   private onResultCallback: FrameResultCallback | null = null;
   private onErrorCallback: ErrorCallback | null = null;
@@ -87,6 +89,7 @@ export class PipelineWorkerBridge {
     }
 
     this.isBusy = true;
+    this.dispatchedGeneration = this.resetGeneration;
 
     // Safety watchdog: auto-release busy state if worker does not respond within 450ms
     if (this.busyTimeout) {
@@ -138,6 +141,7 @@ export class PipelineWorkerBridge {
    * Resets the worker's internal guidance & composition states.
    */
   public reset(): void {
+    this.resetGeneration++;
     if (this.busyTimeout) {
       clearTimeout(this.busyTimeout);
       this.busyTimeout = null;
@@ -188,6 +192,9 @@ export class PipelineWorkerBridge {
         this.busyTimeout = null;
       }
       this.isBusy = false;
+      if (this.dispatchedGeneration !== this.resetGeneration) {
+        return;
+      }
       if (this.onResultCallback) {
         this.onResultCallback(data);
       }

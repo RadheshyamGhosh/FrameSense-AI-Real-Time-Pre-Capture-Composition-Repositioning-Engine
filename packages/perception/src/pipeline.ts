@@ -75,6 +75,10 @@ export class PipelineProcessor {
   private readonly adapter: PerceptionAdapter;
   private readonly config: FrameSenseConfig;
   private readonly guidanceEngine: ReturnType<typeof createGuidanceEngine>;
+  private sceneHistory: Array<NonNullable<PerceptionResult["scene"]>["type"]> = [];
+  private activeSceneType: NonNullable<PerceptionResult["scene"]>["type"] | null = null;
+  private smoothedPrimaryFace: BoundingBox | null = null;
+  private smoothedHorizonAngle: number | null = null;
 
   constructor(options: PipelineProcessorOptions) {
     this.adapter = options.adapter;
@@ -113,7 +117,8 @@ export class PipelineProcessor {
         blurMaxEdgeThreshold: infCfg.blurMaxEdgeThreshold,
       },
     });
-    const perception = projectPerceptionToCrop(rawPerception, options?.cropRegion);
+    const croppedPerception = projectPerceptionToCrop(rawPerception, options?.cropRegion);
+    const perception = this.stabilizePerception(croppedPerception);
     const inferenceLatencyMs = Number((performance.now() - startTime).toFixed(2));
 
     // 2. Composition
@@ -157,5 +162,88 @@ export class PipelineProcessor {
 
   public reset(): void {
     this.guidanceEngine.reset();
+    this.sceneHistory = [];
+    this.activeSceneType = null;
+    this.smoothedPrimaryFace = null;
+    this.smoothedHorizonAngle = null;
+  }
+
+  /**
+   * Applies short-window scene consensus and light EMA smoothing on live streams
+   * so minor frame noise does not auto-flip scene modes or flicker reticles.
+   */
+  private stabilizePerception(perception: PerceptionResult): PerceptionResult {
+    const rawType = perception.scene?.type ?? "UNKNOWN";
+    this.sceneHistory.push(rawType);
+    if (this.sceneHistory.length > 5) {
+      this.sceneHistory.shift();
+    }
+
+    if (this.activeSceneType === null) {
+      this.activeSceneType = rawType;
+    } else if (rawType !== this.activeSceneType) {
+      const candidateVotes = this.sceneHistory.filter((t) => t === rawType).length;
+      if (candidateVotes >= 3) {
+        this.activeSceneType = rawType;
+        this.smoothedPrimaryFace = null;
+      }
+    }
+
+    let faces = perception.faces;
+    if (faces.length === 1) {
+      const box = faces[0].boundingBox;
+      if (this.smoothedPrimaryFace) {
+        const dx = Math.abs(box.x - this.smoothedPrimaryFace.x);
+        const dy = Math.abs(box.y - this.smoothedPrimaryFace.y);
+        if (dx < 0.15 && dy < 0.15) {
+          const alpha = 0.45;
+          const lerp = (prev: number, next: number) => Number((prev + (next - prev) * alpha).toFixed(3));
+          const smoothedBox: BoundingBox = {
+            x: lerp(this.smoothedPrimaryFace.x, box.x),
+            y: lerp(this.smoothedPrimaryFace.y, box.y),
+            width: lerp(this.smoothedPrimaryFace.width, box.width),
+            height: lerp(this.smoothedPrimaryFace.height, box.height),
+          };
+          this.smoothedPrimaryFace = smoothedBox;
+          faces = [{ ...faces[0], boundingBox: smoothedBox }];
+        } else {
+          this.smoothedPrimaryFace = box;
+        }
+      } else {
+        this.smoothedPrimaryFace = box;
+      }
+    } else {
+      this.smoothedPrimaryFace = null;
+    }
+
+    let horizon = perception.horizon;
+    if (horizon?.detected && horizon.angleDegrees !== undefined) {
+      if (
+        this.smoothedHorizonAngle !== null &&
+        Math.abs(horizon.angleDegrees - this.smoothedHorizonAngle) < 12
+      ) {
+        const smoothedAngle = Number(
+          (this.smoothedHorizonAngle + (horizon.angleDegrees - this.smoothedHorizonAngle) * 0.4).toFixed(2),
+        );
+        this.smoothedHorizonAngle = smoothedAngle;
+        horizon = { ...horizon, angleDegrees: smoothedAngle };
+      } else {
+        this.smoothedHorizonAngle = horizon.angleDegrees;
+      }
+    } else {
+      this.smoothedHorizonAngle = null;
+    }
+
+    const stabilizedScene =
+      perception.scene && this.activeSceneType
+        ? { ...perception.scene, type: this.activeSceneType }
+        : perception.scene;
+
+    return {
+      ...perception,
+      faces,
+      horizon,
+      scene: stabilizedScene,
+    };
   }
 }

@@ -40,31 +40,31 @@ export function evaluateSymmetryAndPosition(
   const symmetryPenalty = Math.min(1, centerOffset / 0.25);
   const symmetryScore = Math.max(0, Math.round(100 * (1 - symmetryPenalty)));
 
-  // Position scoring depends on scene profile:
-  // For centered profiles (Architecture, Solo Portrait Headshot): centered is optimal
-  // For other profiles: placement on thirds (0.33 or 0.67) is optimal
+  // Position scoring depends on scene profile without discontinuous mid-frame cliffs:
+  // Centered profiles (Architecture, Group) peak at x = 0.5;
+  // Portraits allow centered OR vertical thirds (1/3, 0.5, 2/3) smoothly matching Rule of Thirds.
   let positionScore: number;
   let positionIssue;
 
-  if (
-    scene === "ARCHITECTURE" ||
-    ((scene === "PORTRAIT" || scene === "GROUP") && centerOffset <= 0.12)
-  ) {
-    // Prefer central symmetry
+  if (scene === "ARCHITECTURE" || scene === "GROUP") {
     positionScore = symmetryScore;
     if (positionScore < config.minimumAcceptableScore) {
       positionIssue = {
         code: (centerX < 0.5 ? "PAN_LEFT" : "PAN_RIGHT") as "PAN_LEFT" | "PAN_RIGHT",
         metricType: "SUBJECT_POSITION" as const,
         severity: "LOW" as const,
-        message: centerX < 0.5 ? "Subject is too far left of center. Pan camera left." : "Subject is too far right of center. Pan camera right.",
+        message:
+          centerX < 0.5
+            ? "Subject is too far left of center. Pan camera left."
+            : "Subject is too far right of center. Pan camera right.",
       };
     }
   } else {
-    // Prefer rule of thirds horizontal positioning (x ~= 0.33 or 0.67)
-    const distToThird = Math.min(Math.abs(centerX - 1 / 3), Math.abs(centerX - 2 / 3));
-    const thirdPenalty = Math.min(1, distToThird / 0.2);
-    positionScore = Math.max(0, Math.round(100 * (1 - thirdPenalty)));
+    const anchors = scene === "PORTRAIT" ? [1 / 3, 0.5, 2 / 3] : [1 / 3, 2 / 3];
+    const distToAnchor = Math.min(...anchors.map((target) => Math.abs(centerX - target)));
+    const anchorSpan = scene === "PORTRAIT" ? 0.25 : 0.2;
+    const anchorPenalty = Math.min(1, distToAnchor / anchorSpan);
+    positionScore = Math.max(0, Math.round(100 * (1 - anchorPenalty)));
     if (positionScore < config.minimumAcceptableScore) {
       positionIssue = {
         code: (centerX < 0.5 ? "PAN_LEFT" : "PAN_RIGHT") as "PAN_LEFT" | "PAN_RIGHT",

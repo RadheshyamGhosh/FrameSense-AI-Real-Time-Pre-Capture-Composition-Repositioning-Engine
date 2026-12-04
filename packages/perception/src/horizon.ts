@@ -1,9 +1,11 @@
-import type { HorizonLine, HorizonResult, Point2D } from "@framesense/core";
+import type { BoundingBox, HorizonLine, HorizonResult, Point2D } from "@framesense/core";
 import type { PixelDataBuffer } from "./types.js";
 
 export interface HorizonDetectionOptions {
   readonly contrastThreshold?: number;
   readonly minLineLength?: number;
+  readonly excludeBoxes?: readonly BoundingBox[];
+  readonly minScanlines?: number;
 }
 
 /**
@@ -48,6 +50,8 @@ export function detectHorizonFromPixels(
 ): HorizonResult {
   const { data, width, height } = buffer;
   const contrastThreshold = options?.contrastThreshold ?? 25;
+  const excludeBoxes = options?.excludeBoxes ?? [];
+  const requiredPoints = options?.minScanlines ?? 3;
 
   if (width < 20 || height < 20 || data.length < width * height * 4) {
     return { detected: false, confidence: 0 };
@@ -69,10 +73,20 @@ export function detectHorizonFromPixels(
   const endY = Math.round(height * 0.8);
 
   for (const x of sampleXs) {
+    const xNorm = x / width;
     let maxGrad = 0;
     let bestY = -1;
 
     for (let y = startY; y < endY; y++) {
+      const yNorm = y / height;
+      const insideSubject = excludeBoxes.some(
+        (b) =>
+          xNorm >= b.x - 0.05 &&
+          xNorm <= b.x + b.width + 0.05 &&
+          yNorm >= b.y - 0.04,
+      );
+      if (insideSubject) continue;
+
       const idxAbove = ((y - 1) * width + x) * 4;
       const idxBelow = ((y + 1) * width + x) * 4;
 
@@ -92,8 +106,8 @@ export function detectHorizonFromPixels(
     }
   }
 
-  // Need at least 3 consistent boundary points to reliably fit a horizon line
-  if (detectedPoints.length < 3) {
+  // Need enough consistent collinear points to fit a true horizon rather than room furniture edges
+  if (detectedPoints.length < requiredPoints) {
     return {
       detected: false,
       confidence: 0,
@@ -121,6 +135,15 @@ export function detectHorizonFromPixels(
 
   const m = (n * sumXY - sumX * sumY) / denominator;
   const c = (sumY - m * sumX) / n;
+
+  // Reject disjoint furniture/shoulder edges whose points do not form a collinear straight line
+  let residualSum = 0;
+  for (const pt of detectedPoints) {
+    residualSum += Math.abs(pt.y - (m * pt.x + c));
+  }
+  if (residualSum / n > Math.max(2, height * 0.03)) {
+    return { detected: false, confidence: 0.1 };
+  }
 
   // Angle in degrees
   const radians = Math.atan(m);

@@ -456,3 +456,81 @@ test("RealPerceptionAdapter negates horizon angle when frame is horizontally mir
   assert.ok(rawRes.horizon.angleDegrees > 5);
   assert.ok(mirroredRes.horizon.angleDegrees < -5);
 });
+
+test("detectFaceClusters merges shadowed head fragments and filters tiny background skin spots", () => {
+  const width = 120;
+  const height = 80;
+  const data = new Uint8ClampedArray(width * height * 4).fill(30);
+
+  const paintRect = (x0, x1, y0, y1) => {
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const idx = (y * width + x) * 4;
+        data[idx] = 212;
+        data[idx + 1] = 158;
+        data[idx + 2] = 126;
+        data[idx + 3] = 255;
+      }
+    }
+  };
+
+  // Forehead + cheek split by a dark horizontal brow/glasses bar at y=24..27
+  paintRect(44, 72, 14, 24);
+  paintRect(44, 72, 27, 44);
+  // Small unrelated warm highlight spot in corner (~3x20% of face area)
+  paintRect(4, 12, 54, 62);
+
+  const clusters = detectFaceClusters(data, width, height);
+  assert.equal(clusters.length, 1, "Shadowed face halves should merge and small corner spot should be filtered");
+});
+
+test("detectHorizonFromPixels rejects non-collinear indoor step edges", () => {
+  const width = 120;
+  const height = 80;
+  const data = new Uint8ClampedArray(width * height * 4);
+
+  // Paint jagged zigzag step edges (not collinear) across scanlines
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const boundary = x < 35 ? 25 : x < 75 ? 58 : 22;
+      const val = y < boundary ? 235 : 25;
+      const idx = (y * width + x) * 4;
+      data[idx] = val;
+      data[idx + 1] = val;
+      data[idx + 2] = val;
+      data[idx + 3] = 255;
+    }
+  }
+
+  const res = detectHorizonFromPixels({ data, width, height });
+  assert.equal(res.detected, false);
+});
+
+test("PipelineProcessor stabilizes transient 1-2 frame scene flips before switching scene mode", async () => {
+  const adapter = new MockPerceptionAdapter("PERFECT_PORTRAIT");
+  const { DEFAULT_FRAMESENSE_CONFIG } = await import("@framesense/config/defaults");
+  const processor = new PipelineProcessor({ adapter, config: DEFAULT_FRAMESENSE_CONFIG });
+
+  const frame = {
+    frameId: "stab_1",
+    timestamp: 1000,
+    width: 640,
+    height: 360,
+    orientation: "LANDSCAPE",
+    source: { type: "WEBCAM" },
+    payload: { kind: "OPAQUE_REF", refId: "stab_1" },
+  };
+
+  const r1 = await processor.processFrame(frame);
+  assert.equal(r1.composition.profile, "PORTRAIT");
+
+  // Single-frame glitch to GROUP should be suppressed by temporal consensus
+  adapter.setPreset("GROUP_PHOTO");
+  const r2 = await processor.processFrame({ ...frame, frameId: "stab_2", timestamp: 1066 });
+  assert.equal(r2.composition.profile, "PORTRAIT");
+
+  // Sustained frames (3 votes out of 5) should switch cleanly to GROUP
+  await processor.processFrame({ ...frame, frameId: "stab_3", timestamp: 1132 });
+  const r4 = await processor.processFrame({ ...frame, frameId: "stab_4", timestamp: 1198 });
+  assert.equal(r4.composition.profile, "GROUP");
+});

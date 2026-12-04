@@ -1,28 +1,53 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AspectRatioPreset } from "@framesense/camera";
 import type { FramingTemplate } from "@framesense/core";
+import type { MockPerceptionPreset } from "@framesense/perception";
 import "./App.css";
 import { CameraControlsPopover } from "./components/CameraControlsPopover.js";
-import { DiagnosticsOverlay } from "./components/DiagnosticsOverlay.js";
-import { GuidanceHUD } from "./components/GuidanceHUD.js";
-import { CameraIcon, SimIcon } from "./components/Icons.js";
+import { DiagnosticsBar } from "./components/DiagnosticsBar.js";
+import { FramingAssistantPanel } from "./components/FramingAssistantPanel.js";
+import {
+  ApertureIcon,
+  CameraIcon,
+  ChimeIcon,
+  DirectionIcon,
+  GalleryIcon,
+  GridIcon,
+  HapticsIcon,
+  SettingsIcon,
+  SimIcon,
+  VoiceOffIcon,
+  VoiceOnIcon,
+} from "./components/Icons.js";
 import { PhotoReviewModal } from "./components/PhotoReviewModal.js";
 import { SettingsModal, type SceneModeSelection } from "./components/SettingsModal.js";
-import { ShutterControls } from "./components/ShutterControls.js";
-import { StudioScorecard } from "./components/StudioScorecard.js";
 import { Viewfinder } from "./components/Viewfinder.js";
 import { useCameraPipeline } from "./hooks/useCameraPipeline.js";
+import { DEMO_PRESET_CATALOG } from "./utils/studioViewModel.js";
 
-const SCENE_CYCLE_ORDER: SceneModeSelection[] = [
-  "AUTO",
-  "PORTRAIT",
-  "GROUP",
-  "LANDSCAPE",
-  "ARCHITECTURE",
-  "FOOD",
+const SCENE_OPTIONS: { value: SceneModeSelection; label: string }[] = [
+  { value: "AUTO", label: "Auto" },
+  { value: "PORTRAIT", label: "Portrait" },
+  { value: "GROUP", label: "Group" },
+  { value: "LANDSCAPE", label: "Landscape" },
+  { value: "ARCHITECTURE", label: "Architecture" },
+  { value: "FOOD", label: "Food" },
 ];
 
-const ASPECT_CYCLE_ORDER: AspectRatioPreset[] = ["VIEWPORT", "16:9", "4:3", "1:1", "9:16"];
+const ASPECT_OPTIONS: { value: AspectRatioPreset; label: string }[] = [
+  { value: "VIEWPORT", label: "Full" },
+  { value: "16:9", label: "16:9" },
+  { value: "4:3", label: "4:3" },
+  { value: "1:1", label: "1:1" },
+  { value: "9:16", label: "9:16" },
+];
+
+const TEMPLATE_OPTIONS: { value: FramingTemplate; label: string }[] = [
+  { value: "NONE", label: "Template: Off" },
+  { value: "PASSPORT_ID", label: "Template: ID Oval" },
+  { value: "HEADSHOT_PRO", label: "Template: Headshot" },
+  { value: "CREATOR_TALKING_HEAD", label: "Template: Creator" },
+];
 
 const TEMPLATE_CYCLE_ORDER: FramingTemplate[] = [
   "NONE",
@@ -36,7 +61,6 @@ export function App() {
 
   const [showSettings, setShowSettings] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const [showScorecard, setShowScorecard] = useState(false);
   const [showCameraControls, setShowCameraControls] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
@@ -63,8 +87,12 @@ export function App() {
     guidance,
     captureDecision,
     diagnostics,
+    diagnosticsCompliance,
+    telemetryHistory,
+    uiFps,
     isAutoCapture,
     autoCaptureCountdownSec,
+    isAutoCaptureCooldown,
     capturedPhoto,
     capturedHistory,
     bestShotId,
@@ -87,6 +115,7 @@ export function App() {
     switchCamera,
     takePhoto,
     updateFeedbackSettings,
+    reportUiFrame,
   } = useCameraPipeline(videoRef);
 
   const handleToggleVoice = useCallback(
@@ -107,25 +136,13 @@ export function App() {
     updateFeedbackSettings({ hapticsEnabled: enabled });
   };
 
-  const cycleSceneProfile = () => {
-    const idx = SCENE_CYCLE_ORDER.indexOf(sceneProfile);
-    const next = SCENE_CYCLE_ORDER[(idx + 1) % SCENE_CYCLE_ORDER.length] ?? "AUTO";
-    setSceneProfile(next);
-  };
-
-  const cycleAspectRatio = () => {
-    const idx = ASPECT_CYCLE_ORDER.indexOf(aspectRatio);
-    const next = ASPECT_CYCLE_ORDER[(idx + 1) % ASPECT_CYCLE_ORDER.length] ?? "VIEWPORT";
-    setAspectRatio(next);
-  };
-
   const cycleTemplate = useCallback(() => {
     const idx = TEMPLATE_CYCLE_ORDER.indexOf(template);
     const next = TEMPLATE_CYCLE_ORDER[(idx + 1) % TEMPLATE_CYCLE_ORDER.length] ?? "NONE";
     setTemplate(next);
   }, [setTemplate, template]);
 
-  // Laptop keyboard shortcuts during camera session & modal dismissal
+  // Keyboard shortcuts during camera session & modal dismissal
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -153,10 +170,6 @@ export function App() {
         }
         if (showDiagnostics) {
           setShowDiagnostics(false);
-          return;
-        }
-        if (showScorecard) {
-          setShowScorecard(false);
         }
         return;
       }
@@ -185,14 +198,10 @@ export function App() {
         setShowGrid((prev) => !prev);
       } else if (e.key.toLowerCase() === "m") {
         handleToggleVoice(!voiceEnabled);
-      } else if (e.key.toLowerCase() === "i") {
-        setShowScorecard((prev) => {
-          const next = !prev;
-          if (next) setShowCameraControls(false);
-          return next;
-        });
       } else if (e.key.toLowerCase() === "t") {
         cycleTemplate();
+      } else if (e.key.toLowerCase() === "i") {
+        setShowDiagnostics((prev) => !prev);
       }
     };
 
@@ -217,232 +226,434 @@ export function App() {
     setIsAutoCapture,
     showCameraControls,
     showDiagnostics,
-    showScorecard,
     showSettings,
     takePhoto,
     voiceEnabled,
   ]);
 
+  let guidanceMessage = guidance?.message || "Aligning camera feed...";
+  if (guidance?.action === "CAPTURE_READY") {
+    if (!isAutoCapture) {
+      guidanceMessage = "Optimal! Press Shutter to Capture";
+    } else if (autoCaptureCountdownSec !== null) {
+      guidanceMessage = `Capturing in ${autoCaptureCountdownSec}s`;
+    } else {
+      guidanceMessage = "Ready — hold steady...";
+    }
+  }
+
+  const activePresetMeta =
+    DEMO_PRESET_CATALOG.find((p) => p.value === syntheticPreset) ?? DEMO_PRESET_CATALOG[0];
+  const isStreaming = cameraStatus === "STREAMING";
+  const qualityWarning = composition?.frameQuality?.warning;
+
   return (
-    <main className={`camera-app-root ${useSynthetic ? "has-sim-bar" : ""}`}>
-      {/* Studio Landing Onboarding Screen */}
-      {cameraStatus === "IDLE" && (
-        <section className="landing-screen" aria-labelledby="app-title">
-          <div className="landing-grid">
-            <div className="landing-content">
-              <div className="landing-badges">
-                <span className="brand-tag">FrameSense AI</span>
-                <span className="privacy-pill">100% On-Device Web Worker</span>
-              </div>
+    <div className="capture-studio-shell">
+      {/* Compact Top Studio Header */}
+      <header className="studio-top-header">
+        <div className="studio-brand-cluster">
+          <span className="studio-logo-badge" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3">
+              <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </span>
+          <strong className="studio-brand-name">FrameSense AI</strong>
+          <span className="studio-brand-sep" aria-hidden="true">
+            ·
+          </span>
+          <span className="studio-brand-sub">Capture studio</span>
+        </div>
 
-              <h1 id="app-title">Pre-Capture Composition &amp; Framing Studio</h1>
-              <p className="hero-description">
-                Real-time computer vision guidance before the shutter fires. Align portraits,
-                horizon tilt, headroom, exposure, and aspect crops with hands-free auto-shutter.
-              </p>
+        <div className="studio-status-cluster">
+          <span className="studio-status-pill">On-device processing</span>
+          <span className={`studio-analysis-pill ${isStreaming ? "active" : ""}`}>
+            <span className="status-dot" aria-hidden="true" />
+            {isStreaming ? "Analysis active" : cameraStatus === "INITIALIZING" ? "Starting…" : "Standby"}
+          </span>
+        </div>
+      </header>
 
-              <div className="cta-group">
+      {/* Main Two-Column Capture Workspace */}
+      <main className="studio-workspace-grid">
+        {/* Left Main Card: Toolbar + Viewfinder + Action Bar */}
+        <section className="studio-main-card" aria-label="Capture workspace">
+          {/* Top Viewfinder Control Bar */}
+          <div className="studio-topbar">
+            <div className="topbar-left">
+              <div className="source-segmented" role="group" aria-label="Camera source mode">
                 <button
                   type="button"
-                  className="btn-primary"
+                  className={`source-seg-btn ${!useSynthetic && cameraStatus !== "IDLE" ? "active" : ""}`}
+                  aria-pressed={!useSynthetic && cameraStatus !== "IDLE"}
                   onClick={() => {
+                    if (!useSynthetic && isStreaming) return;
                     setUseSynthetic(false);
                     startCamera(undefined, false);
                   }}
                 >
-                  <CameraIcon size={18} />
-                  <span>Start Live Camera</span>
+                  <CameraIcon size={13} />
+                  <span>Webcam</span>
                 </button>
-
                 <button
                   type="button"
-                  className="btn-secondary"
+                  className={`source-seg-btn ${useSynthetic && cameraStatus !== "IDLE" ? "active" : ""}`}
+                  aria-pressed={useSynthetic && cameraStatus !== "IDLE"}
                   onClick={() => {
+                    if (useSynthetic && isStreaming) return;
                     setUseSynthetic(true);
                     startCamera(undefined, true);
                   }}
                 >
-                  <SimIcon size={18} />
-                  <span>Try Simulation Mode</span>
+                  <SimIcon size={13} />
+                  <span>Demo</span>
                 </button>
               </div>
+
+              {useSynthetic && (
+                <select
+                  aria-label="Simulated scenario preset"
+                  className="topbar-select preset-select"
+                  value={syntheticPreset}
+                  onChange={(e) => setSyntheticPreset(e.target.value as MockPerceptionPreset)}
+                >
+                  {DEMO_PRESET_CATALOG.map((p) => (
+                    <option key={p.value} value={p.value}>
+                      {p.indexLabel} · {p.label}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
-            {/* Interactive Visual Viewfinder Preview Card */}
-            <aside className="landing-preview-card" aria-label="System overview">
-              <div className="preview-reticle-box" aria-hidden="true">
-                <span className="preview-grid-v1" />
-                <span className="preview-grid-v2" />
-                <span className="preview-grid-h1" />
-                <span className="preview-grid-h2" />
-                <span className="preview-power-dot" />
-                <div className="preview-subject-box">
-                  <span className="preview-eye-dot" />
-                </div>
-                <span className="preview-score-chip">96 Optimal</span>
-              </div>
+            <div className="topbar-right">
+              <select
+                aria-label="Framing template"
+                className={`topbar-select ${template !== "NONE" ? "pinned" : ""}`}
+                value={template}
+                onChange={(e) => setTemplate(e.target.value as FramingTemplate)}
+                title="Framing Template (T)"
+              >
+                {TEMPLATE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
 
-              <ol className="workflow-steps">
-                <li>
-                  <strong>01 Align</strong>
-                  <span>Follow directional voice &amp; power-point guides</span>
-                </li>
-                <li>
-                  <strong>02 Stabilize</strong>
-                  <span>Brief hold + countdown with crisp light gate</span>
-                </li>
-                <li>
-                  <strong>03 Capture</strong>
-                  <span>Auto-shutter saves matched crop &amp; best-take pick</span>
-                </li>
-              </ol>
-            </aside>
+              <select
+                aria-label="Capture aspect ratio"
+                className="topbar-select"
+                value={aspectRatio}
+                onChange={(e) => setAspectRatio(e.target.value as AspectRatioPreset)}
+                title="Capture Aspect Ratio"
+              >
+                {ASPECT_OPTIONS.map((ar) => (
+                  <option key={ar.value} value={ar.value}>
+                    {ar.label}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                className={`topbar-chip-btn ${showCameraControls ? "active" : ""}`}
+                onClick={() => setShowCameraControls((prev) => !prev)}
+                aria-expanded={showCameraControls}
+                aria-pressed={showCameraControls}
+                title="Camera & Lens Controls"
+              >
+                <ApertureIcon size={13} />
+                <span>Lens</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Central Live / Demo Viewfinder Canvas */}
+          <div className="studio-viewfinder-wrap">
+            {isShutterFlashing && <div className="shutter-flash" />}
+
+            <Viewfinder
+              videoRef={videoRef}
+              composition={composition}
+              showGrid={showGrid}
+              aspectRatio={aspectRatio}
+              template={template}
+              digitalZoom={cameraCapabilities?.zoom ? 1 : zoomLevel}
+              mirrorPreview={isFrontCamera}
+              useSynthetic={useSynthetic}
+              onRenderFrame={reportUiFrame}
+            />
+
+            {/* Corner Source & Grid Toggle Overlays */}
+            {isStreaming && (
+              <>
+                <span className="vf-corner-badge top-left">
+                  <span className={`feed-dot ${useSynthetic ? "demo" : "live"}`} aria-hidden="true" />
+                  {useSynthetic ? "DEMO FEED" : "LIVE FEED"}
+                </span>
+
+                <button
+                  type="button"
+                  className={`vf-corner-btn top-right ${showGrid ? "active" : ""}`}
+                  onClick={() => setShowGrid((prev) => !prev)}
+                  aria-pressed={showGrid}
+                  title="Toggle Rule of Thirds Grid (G)"
+                >
+                  <GridIcon size={12} />
+                  <span>THIRDS GRID</span>
+                </button>
+
+                <span className="vf-corner-badge bottom-left">
+                  {composition?.profile ?? "AUTO"} /{" "}
+                  {useSynthetic ? `DEMO ${activePresetMeta.indexLabel}` : resolutionPreset}
+                </span>
+
+                <div className="vf-guidance-stack">
+                  {qualityWarning && (
+                    <div className="quality-warning-pill" role="status">
+                      {qualityWarning}
+                    </div>
+                  )}
+                  <div className="guidance-pill" role="status" aria-live="polite">
+                    <span className="guidance-icon" aria-hidden="true">
+                      <DirectionIcon direction={guidance?.direction} />
+                    </span>
+                    <span className="guidance-text">{guidanceMessage}</span>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* Idle Studio Welcome Overlay inside Viewfinder */}
+            {cameraStatus === "IDLE" && (
+              <div className="vf-state-overlay" aria-labelledby="studio-ready-title">
+                <div className="vf-welcome-card">
+                  <span className="brand-tag">Pre-Capture Vision Studio</span>
+                  <h1 id="studio-ready-title">Get the framing right before you take the shot.</h1>
+                  <p>
+                    Real-time Web Worker composition scoring, horizon leveling, portrait templates,
+                    and timed hands-free auto-shutter.
+                  </p>
+                  <div className="cta-group">
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={() => {
+                        setUseSynthetic(false);
+                        startCamera(undefined, false);
+                      }}
+                    >
+                      <CameraIcon size={17} />
+                      <span>Start Live Camera</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        setUseSynthetic(true);
+                        startCamera(undefined, true);
+                      }}
+                    >
+                      <SimIcon size={17} />
+                      <span>Try Simulation Mode</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {cameraStatus === "INITIALIZING" && (
+              <div className="camera-initializing-overlay">
+                <div className="camera-spinner" />
+                <p>Starting camera stream…</p>
+              </div>
+            )}
+
+            {cameraStatus === "ERROR" && (
+              <div className="camera-error-overlay" role="alert">
+                <h2>Camera Unavailable</h2>
+                <p className="camera-error-message">
+                  {cameraError ??
+                    "Unable to access camera. Check browser permissions or device availability."}
+                </p>
+                <div className="cta-group">
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => startCamera(undefined, false)}
+                  >
+                    Retry Camera
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setUseSynthetic(true);
+                      startCamera(undefined, true);
+                    }}
+                  >
+                    Try Demo Mode
+                  </button>
+                  <button type="button" className="btn-secondary" onClick={stopCamera}>
+                    Standby
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {showCameraControls && (
+              <CameraControlsPopover
+                capabilities={cameraCapabilities}
+                availableDevices={availableDevices}
+                activeDeviceId={activeDeviceId}
+                resolution={resolutionPreset}
+                zoomLevel={zoomLevel}
+                exposureEv={exposureEv}
+                mirrorSavedPhoto={mirrorSavedPhoto}
+                isFrontCamera={isFrontCamera}
+                useSynthetic={useSynthetic}
+                onSelectDevice={switchCamera}
+                onChangeZoom={changeZoom}
+                onChangeExposure={changeExposure}
+                onChangeResolution={changeResolution}
+                onToggleMirrorSavedPhoto={setMirrorSavedPhoto}
+                onClose={() => setShowCameraControls(false)}
+              />
+            )}
+          </div>
+
+          {/* Bottom Viewfinder Action Bar */}
+          <div className="studio-actionbar">
+            <div className="actionbar-left">
+              <button
+                type="button"
+                className={`feedback-chip-btn ${voiceEnabled ? "active" : ""}`}
+                onClick={() => handleToggleVoice(!voiceEnabled)}
+                aria-pressed={voiceEnabled}
+                title="Toggle Voice Guidance (M)"
+              >
+                {voiceEnabled ? <VoiceOnIcon size={14} /> : <VoiceOffIcon size={14} />}
+                <span>Voice {voiceEnabled ? "on" : "off"}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`feedback-chip-btn ${hapticsEnabled ? "active" : ""}`}
+                onClick={() => handleToggleHaptics(!hapticsEnabled)}
+                aria-pressed={hapticsEnabled}
+                title="Toggle Haptic Feedback"
+              >
+                <HapticsIcon size={14} />
+                <span>Haptics {hapticsEnabled ? "on" : "off"}</span>
+              </button>
+
+              <button
+                type="button"
+                className={`feedback-chip-btn ${soundEnabled ? "active" : ""}`}
+                onClick={() => handleToggleSound(!soundEnabled)}
+                aria-pressed={soundEnabled}
+                title="Toggle Chime & Shutter Audio"
+              >
+                <ChimeIcon size={14} />
+                <span>Chime {soundEnabled ? "on" : "off"}</span>
+              </button>
+
+              <button
+                type="button"
+                className="feedback-icon-btn"
+                onClick={() => setShowSettings(true)}
+                aria-label="Open settings"
+                title="Studio Settings & Shortcuts"
+              >
+                <SettingsIcon size={15} />
+              </button>
+            </div>
+
+            <div className="actionbar-center">
+              <button
+                type="button"
+                className={`capture-cta-btn ${captureDecision?.ready ? "ready" : ""}`}
+                onClick={takePhoto}
+                disabled={!isStreaming}
+                title="Capture photo (Space)"
+                aria-label="Capture photo"
+              >
+                <span className="capture-cta-dot" aria-hidden="true" />
+                <span>
+                  {autoCaptureCountdownSec !== null ? `Capture (${autoCaptureCountdownSec}s)` : "Capture"}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="inline-gallery-btn"
+                onClick={() => {
+                  if (capturedHistory[0]) {
+                    openHistoryPhoto(capturedHistory[0]);
+                  }
+                }}
+                disabled={capturedHistory.length === 0}
+                aria-label={`Session gallery (${capturedHistory.length} photos)`}
+                title={
+                  capturedHistory.length > 0
+                    ? `Open Session Gallery (${capturedHistory.length})`
+                    : "No photos captured yet"
+                }
+              >
+                {capturedHistory[0] ? (
+                  <img src={capturedHistory[0].dataUrl} alt="" className="inline-gallery-thumb" />
+                ) : (
+                  <GalleryIcon size={15} />
+                )}
+                <span className="inline-gallery-count">{capturedHistory.length}</span>
+              </button>
+            </div>
+
+            <div className="actionbar-right">
+              <label htmlFor="action-scene-select" className="scene-select-label">
+                SCENE PROFILE
+              </label>
+              <select
+                id="action-scene-select"
+                className={`topbar-select ${sceneProfile !== "AUTO" ? "pinned" : ""}`}
+                value={sceneProfile}
+                onChange={(e) => setSceneProfile(e.target.value as SceneModeSelection)}
+              >
+                {SCENE_OPTIONS.map((sp) => (
+                  <option key={sp.value} value={sp.value}>
+                    {sp.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
         </section>
-      )}
 
-      {/* Live Viewfinder Workspace */}
-      {cameraStatus !== "IDLE" && (
-        <div className="viewfinder-stage">
-          {cameraStatus === "INITIALIZING" && (
-            <div className="camera-initializing-overlay">
-              <div className="camera-spinner" />
-              <p>Starting camera stream…</p>
-            </div>
-          )}
-
-          {cameraStatus === "ERROR" && (
-            <div className="camera-error-overlay" role="alert">
-              <h2>Camera Unavailable</h2>
-              <p className="camera-error-message">
-                {cameraError ?? "Unable to access camera. Check browser permissions or device availability."}
-              </p>
-              <div className="cta-group">
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => startCamera(undefined, false)}
-                >
-                  Retry Camera
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => {
-                    setUseSynthetic(true);
-                    startCamera(undefined, true);
-                  }}
-                >
-                  Try Simulation Mode
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={stopCamera}
-                >
-                  Back to Home
-                </button>
-              </div>
-            </div>
-          )}
-
-          {isShutterFlashing && <div className="shutter-flash" />}
-
-          <GuidanceHUD
-            guidance={guidance}
-            composition={composition}
-            sceneProfile={sceneProfile}
-            aspectRatio={aspectRatio}
-            template={template}
-            useSynthetic={useSynthetic}
-            isAutoCapture={isAutoCapture}
-            autoCaptureCountdownSec={autoCaptureCountdownSec}
-            onCycleSceneProfile={cycleSceneProfile}
-            onCycleAspectRatio={cycleAspectRatio}
-            onCycleTemplate={cycleTemplate}
-            onExitCamera={stopCamera}
-          />
-
-          <Viewfinder
-            videoRef={videoRef}
-            composition={composition}
-            showGrid={showGrid}
-            aspectRatio={aspectRatio}
-            template={template}
-            digitalZoom={cameraCapabilities?.zoom ? 1 : zoomLevel}
-            mirrorPreview={isFrontCamera}
-            useSynthetic={useSynthetic}
-            syntheticPreset={syntheticPreset}
-          />
-
-          {showScorecard && (
-            <StudioScorecard
-              composition={composition}
-              onClose={() => setShowScorecard(false)}
-            />
-          )}
-
-          {showCameraControls && (
-            <CameraControlsPopover
-              capabilities={cameraCapabilities}
-              resolution={resolutionPreset}
-              zoomLevel={zoomLevel}
-              exposureEv={exposureEv}
-              useSynthetic={useSynthetic}
-              onChangeZoom={changeZoom}
-              onChangeExposure={changeExposure}
-              onChangeResolution={changeResolution}
-              onClose={() => setShowCameraControls(false)}
-            />
-          )}
-
-          <ShutterControls
-            captureDecision={captureDecision}
-            isAutoCapture={isAutoCapture}
-            autoCaptureCountdownSec={autoCaptureCountdownSec}
-            showGrid={showGrid}
-            voiceEnabled={voiceEnabled}
-            showScorecard={showScorecard}
-            showCameraControls={showCameraControls}
-            showDiagnostics={showDiagnostics}
-            useSynthetic={useSynthetic}
-            syntheticPreset={syntheticPreset}
-            capturedCount={capturedHistory.length}
-            latestThumbUrl={capturedHistory[0]?.dataUrl ?? null}
-            onToggleAutoCapture={() => setIsAutoCapture(!isAutoCapture)}
-            onToggleGrid={() => setShowGrid(!showGrid)}
-            onToggleVoice={() => handleToggleVoice(!voiceEnabled)}
-            onToggleScorecard={() => {
-              const next = !showScorecard;
-              setShowScorecard(next);
-              if (next) setShowCameraControls(false);
-            }}
-            onToggleCameraControls={() => {
-              const next = !showCameraControls;
-              setShowCameraControls(next);
-              if (next) setShowScorecard(false);
-            }}
-            onTakePhoto={takePhoto}
-            onToggleSettings={() => setShowSettings(true)}
-            onToggleDiagnostics={() => setShowDiagnostics(!showDiagnostics)}
-            onOpenGallery={() => {
-              if (capturedHistory[0]) {
-                openHistoryPhoto(capturedHistory[0]);
-              }
-            }}
-            onSelectPreset={setSyntheticPreset}
-            disabled={cameraStatus !== "STREAMING"}
-          />
-        </div>
-      )}
-
-      {showDiagnostics && (
-        <DiagnosticsOverlay
-          sample={diagnostics}
-          onClose={() => setShowDiagnostics(false)}
+        {/* Right Framing Assistant Sidebar */}
+        <FramingAssistantPanel
+          composition={composition}
+          template={template}
+          isAutoCapture={isAutoCapture}
+          captureDecision={captureDecision}
+          autoCaptureCountdownSec={autoCaptureCountdownSec}
+          isAutoCaptureCooldown={isAutoCaptureCooldown}
+          onToggleAutoCapture={() => setIsAutoCapture((prev) => !prev)}
         />
-      )}
+      </main>
 
+      {/* Bottom Collapsible Live Diagnostics Bar */}
+      <DiagnosticsBar
+        sample={diagnostics}
+        compliance={diagnosticsCompliance}
+        history={telemetryHistory}
+        uiFps={uiFps}
+        isStreaming={isStreaming}
+        expanded={showDiagnostics}
+        onToggleExpanded={() => setShowDiagnostics((prev) => !prev)}
+      />
+
+      {/* Session Gallery & Photo Review Modal */}
       <PhotoReviewModal
         photo={capturedPhoto}
         history={capturedHistory}
@@ -452,6 +663,7 @@ export function App() {
         onClose={clearCapturedPhoto}
       />
 
+      {/* Studio Settings & Shortcuts Modal */}
       {showSettings && (
         <SettingsModal
           availableDevices={availableDevices}
@@ -484,6 +696,6 @@ export function App() {
           onToggleHaptics={handleToggleHaptics}
         />
       )}
-    </main>
+    </div>
   );
 }

@@ -214,7 +214,52 @@ export function detectFaceClusters(
   }
 
   candidates.sort((a, b) => b.area - a.area);
-  return candidates.slice(0, maxFaces).map(({ x, y, width, height, confidence }) => ({
+
+  // Merge fragmented face regions from the same head (eyebrow/glasses/chin shadow splits)
+  const merged: Array<DetectedClusterBox & { area: number }> = [];
+  for (const cand of candidates) {
+    const hostIdx = merged.findIndex((existing) => {
+      const horizOverlap =
+        Math.min(existing.x + existing.width + 0.04, cand.x + cand.width + 0.04) -
+        Math.max(existing.x - 0.04, cand.x - 0.04);
+      const vertGap =
+        Math.max(existing.y, cand.y) -
+        Math.min(existing.y + existing.height, cand.y + cand.height);
+      return horizOverlap > 0 && vertGap <= 0.1;
+    });
+
+    if (hostIdx === -1) {
+      merged.push(cand);
+    } else {
+      const host = merged[hostIdx];
+      const minX = Math.min(host.x, cand.x);
+      const minY = Math.min(host.y, cand.y);
+      const maxX = Math.max(host.x + host.width, cand.x + cand.width);
+      const maxY = Math.max(host.y + host.height, cand.y + cand.height);
+      const mergedW = Number((maxX - minX).toFixed(3));
+      const mergedH = Number((maxY - minY).toFixed(3));
+      // Only merge if resulting head box retains plausible face proportions
+      if (mergedW / Math.max(0.01, mergedH) <= 1.85) {
+        merged[hostIdx] = {
+          x: Number(minX.toFixed(3)),
+          y: Number(minY.toFixed(3)),
+          width: mergedW,
+          height: mergedH,
+          confidence: Math.max(host.confidence, cand.confidence),
+          area: host.area + cand.area,
+        };
+      }
+    }
+  }
+
+  // Filter out tiny secondary warm-toned spots/hands relative to the primary face
+  const primaryArea = merged[0]?.area ?? 0;
+  const filtered =
+    primaryArea > 0
+      ? merged.filter((c, idx) => idx === 0 || c.area >= primaryArea * 0.35)
+      : merged;
+
+  return filtered.slice(0, maxFaces).map(({ x, y, width, height, confidence }) => ({
     x,
     y,
     width,
@@ -347,14 +392,19 @@ export class RealPerceptionAdapter implements PerceptionAdapter {
       if (options?.detectHorizon !== false) {
         const defaultContrast = options?.horizonContrastThresholdDefault ?? 25;
         const faceContrast = options?.horizonContrastThresholdWithFaces ?? 42;
-        // Require stronger horizontal contrast when faces are present so indoor room shadows aren't misread as horizons
+        const excludeBoxes = faces.map((f) => f.boundingBox);
+        // Require stronger contrast, >=4 non-subject scanlines, and collinearity when faces are present
         horizon = detectHorizonFromPixels(
           {
             data: pixels.data,
             width: pixels.w,
             height: pixels.h,
           },
-          { contrastThreshold: faces.length > 0 ? faceContrast : defaultContrast },
+          {
+            contrastThreshold: faces.length > 0 ? faceContrast : defaultContrast,
+            excludeBoxes: faces.length > 0 ? excludeBoxes : undefined,
+            minScanlines: faces.length > 0 ? 4 : 3,
+          },
         );
       }
 

@@ -26,6 +26,7 @@ import {
   DiagnosticsCollector,
   FeedbackDispatcher,
   type FeedbackSettings,
+  type PerformanceCompliance,
 } from "@framesense/feedback";
 import {
   MockPerceptionAdapter,
@@ -33,6 +34,10 @@ import {
   RealPerceptionAdapter,
   type MockPerceptionPreset,
 } from "@framesense/perception";
+import {
+  appendTelemetryHistory,
+  type TelemetryPoint,
+} from "../utils/studioViewModel.js";
 
 export interface CapturedPhoto {
   readonly id: string;
@@ -214,8 +219,15 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
   const [guidance, setGuidance] = useState<GuidanceResult | null>(null);
   const [captureDecision, setCaptureDecision] = useState<CaptureDecision | null>(null);
   const [diagnostics, setDiagnostics] = useState<DiagnosticSample | null>(null);
+  const [diagnosticsCompliance, setDiagnosticsCompliance] = useState<PerformanceCompliance | null>(
+    null,
+  );
+  const [telemetryHistory, setTelemetryHistory] = useState<readonly TelemetryPoint[]>([]);
+  const [uiFps, setUiFps] = useState(0);
+  const uiFrameTimestampsRef = useRef<number[]>([]);
   const [isAutoCapture, setIsAutoCaptureState] = useState(false);
   const [autoCaptureCountdownSec, setAutoCaptureCountdownSec] = useState<number | null>(null);
+  const [isAutoCaptureCooldown, setIsAutoCaptureCooldown] = useState(false);
   const autoCaptureCooldownUntilRef = useRef(0);
   const [capturedPhoto, setCapturedPhoto] = useState<CapturedPhoto | null>(null);
   const [capturedHistory, setCapturedHistory] = useState<CapturedPhoto[]>([]);
@@ -316,7 +328,21 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
     // Periodic telemetry sampling interval
     const diagTimer = setInterval(() => {
       if (diagnosticsRef.current) {
-        setDiagnostics(diagnosticsRef.current.sample());
+        const sample = diagnosticsRef.current.sample();
+        const timestamps = uiFrameTimestampsRef.current;
+        let measuredUiFps = 0;
+        if (timestamps.length >= 2) {
+          const span = timestamps[timestamps.length - 1] - timestamps[0];
+          if (span > 0) {
+            measuredUiFps = Math.round(((timestamps.length - 1) / span) * 1000);
+          }
+        }
+        setUiFps(measuredUiFps);
+        setDiagnostics(sample);
+        setDiagnosticsCompliance(
+          diagnosticsRef.current.checkCompliance(sample, DEFAULT_CONFIG.performance),
+        );
+        setTelemetryHistory((prev) => appendTelemetryHistory(prev, sample, measuredUiFps));
       }
     }, DEFAULT_CONFIG.performance.diagnosticsSamplingIntervalMs);
 
@@ -353,6 +379,7 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
         const resolved = typeof next === "function" ? next(prev) : next;
         if (!resolved) {
           setAutoCaptureCountdownSec(null);
+          setIsAutoCaptureCooldown(false);
           autoCaptureCooldownUntilRef.current = 0;
         }
         return resolved;
@@ -440,6 +467,9 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
   useEffect(() => {
     if (!isAutoCapture || !isCaptureReady || isReviewOpen) {
       setAutoCaptureCountdownSec(null);
+      setIsAutoCaptureCooldown(
+        Boolean(isAutoCapture && !isReviewOpen && performance.now() < autoCaptureCooldownUntilRef.current),
+      );
       return;
     }
 
@@ -452,8 +482,10 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
       const now = performance.now();
       if (now < waitStart) {
         setAutoCaptureCountdownSec(null);
+        setIsAutoCaptureCooldown(true);
         return;
       }
+      setIsAutoCaptureCooldown(false);
       const remainingMs = fireAt - now;
       if (remainingMs <= 0) {
         setAutoCaptureCountdownSec(null);
@@ -776,6 +808,15 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
     dispatcherRef.current?.updateSettings(settings);
   };
 
+  const reportUiFrame = useCallback(() => {
+    const now = performance.now();
+    const arr = uiFrameTimestampsRef.current;
+    arr.push(now);
+    if (arr.length > 30) {
+      arr.shift();
+    }
+  }, []);
+
   const changeZoom = useCallback(async (nextZoom: number) => {
     const prevZoom = zoomLevelRef.current;
     zoomLevelRef.current = nextZoom;
@@ -852,8 +893,12 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
     guidance,
     captureDecision,
     diagnostics,
+    diagnosticsCompliance,
+    telemetryHistory,
+    uiFps,
     isAutoCapture,
     autoCaptureCountdownSec,
+    isAutoCaptureCooldown,
     capturedPhoto,
     capturedHistory,
     bestShotId,
@@ -876,5 +921,6 @@ export function useCameraPipeline(videoRef: React.RefObject<HTMLVideoElement | n
     switchCamera,
     takePhoto,
     updateFeedbackSettings,
+    reportUiFrame,
   };
 }
